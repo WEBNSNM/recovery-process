@@ -1,55 +1,534 @@
-<view class="container">
- <view class="title">康程记录</view>
- <view wx:if="{{error}}" class="error">{{error}}<button bindtap="reload">重新连接</button></view>
- <view wx:if="{{busy}}" class="muted">正在访问数据库…</view>
- <block wx:if="{{tab==='home'}}">
-  <view class="notice">通过接口保存至本项目独立数据库。请定期备份；本工具不诊断疾病、不推荐或调整用药。</view>
-  <view class="split"><view class="card"><view>今日最高体温</view><view class="value">{{maxToday}}</view></view><view class="card"><view>最近体温</view><view class="muted">{{latestText}}</view></view></view>
-  <view class="actions"><button data-key="temperatures" bindtap="selectTab">记体温</button><button data-key="medications" bindtap="selectTab">记用药</button><button data-key="labs" bindtap="selectTab">记化验</button></view>
-  <view class="heading">当前用药</view><view wx:if="{{!activeMeds.length}}" class="card muted">暂无用药方案</view>
-  <view wx:for="{{activeMeds}}" wx:key="id" class="card"><view>{{item.name}} · 已用 {{item.days}} 天</view><view class="muted">{{item.dose}}{{item.unit}} × {{item.frequency}}次/日 · {{item.route}}</view></view>
-  <view class="heading">最近一次化验</view><view wx:if="{{!latestLabs.length}}" class="card muted">暂无化验记录</view>
-  <view wx:for="{{latestLabs}}" wx:key="id" class="card"><view>{{item.name}}：{{item.value}} {{item.unit}}</view><view class="muted">{{item.testedAt}} {{item.hospital}}</view></view>
-  <button bindtap="exportBackup">导出 JSON 备份</button><view class="card"><view class="field-name">家庭数据访问密钥（本地开发可空）</view><input password value="{{accessKey}}" bindinput="keyInput"/><button bindtap="connect">连接家庭数据</button></view>
- </block>
- <block wx:if="{{tab==='temperatures'||tab==='medications'||tab==='labs'}}">
-  <view class="heading">{{editId?'编辑记录':'新增记录'}}</view>
-  <button wx:if="{{tab==='medications'}}" bindtap="logToggle">{{logMode?'返回处方方案':'记录实际服药 / 输液'}}</button>
-  <view class="card">
-   <view wx:for="{{fields}}" wx:key="key" class="field">
-    <view class="field-name">{{item.label}}</view>
-    <picker wx:if="{{item.type==='select'}}" range="{{item.options}}" data-key="{{item.key}}" bindchange="selectField"><view class="picker">{{item.key==='changeMode'?(form.changeMode==='correction'?'修正录入错误':'调整方案（保留历史）'):(form[item.key]||'请选择')}}</view></picker>
-    <picker wx:elif="{{item.type==='medication'}}" range="{{medNames}}" data-key="{{item.key}}" bindchange="selectField"><view class="picker">{{form.medicationId?'已选择药品（点击更换）':'请选择药品'}}</view></picker>
-    <picker wx:elif="{{item.type==='date'}}" mode="date" value="{{form[item.key]}}" data-key="{{item.key}}" bindchange="fieldInput"><view class="picker">{{form[item.key]||'选择日期（可空）'}}</view></picker>
-    <view wx:elif="{{item.type==='datetime'}}" class="actions"><picker mode="date" data-key="{{item.key}}" data-part="date" bindchange="datePart"><view class="picker">选择日期</view></picker><picker mode="time" data-key="{{item.key}}" data-part="time" bindchange="datePart"><view class="picker">选择时间</view></picker><view>{{form[item.key]}}</view></view>
-    <textarea wx:elif="{{item.type==='textarea'}}" value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="fieldInput" maxlength="10000"/>
-    <switch wx:elif="{{item.type==='switch'}}" checked="{{form[item.key]}}" data-key="{{item.key}}" bindchange="fieldInput"/>
-    <checkbox-group wx:elif="{{item.type==='symptoms'}}" bindchange="symptomChange" class="symptoms"><label wx:for="{{symptomOptions}}" wx:key="name" wx:for-item="sym"><checkbox value="{{sym.name}}" checked="{{sym.checked}}"/>{{sym.name}}</label></checkbox-group>
-    <input wx:else type="{{item.type}}" value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="fieldInput" maxlength="10000"/>
-   </view>
-   <picker wx:if="{{resource==='labs'}}" range="{{labNames}}" bindchange="chooseIndicator"><view class="picker">选择常用化验指标（或在上方自定义）</view></picker>
-   <button class="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="save">保存{{logMode?'实际执行':'记录'}}</button><button wx:if="{{editId}}" bindtap="cancelEdit">取消编辑</button>
+<view class="page-wrap">
+  <view wx:if="{{error}}" class="error-box">
+    <view>{{error}}</view>
+    <view class="btn-row"><button class="btn-soft" bindtap="reload">重新连接</button></view>
   </view>
- </block>
- <block wx:if="{{tab==='temperatures'}}">
-  <view class="heading">历史体温（{{temperatures.length}}）</view><view wx:if="{{!temperatures.length}}" class="card muted">暂无记录，请填写上方表单。</view>
-  <view wx:for="{{temperatures}}" wx:key="id" class="card"><view>{{item.value}}℃ · {{item.method}}</view><view class="muted">{{item.measuredAt}} {{item.symptoms}} {{item.note}}</view><view class="actions"><button data-resource="temperatures" data-id="{{item.id}}" bindtap="edit">编辑</button><button class="danger" data-resource="temperatures" data-id="{{item.id}}" bindtap="remove">删除</button></view></view>
- </block>
- <block wx:if="{{tab==='medications'}}">
-  <view class="heading">处方方案（{{medications.length}}）</view><view wx:if="{{!medications.length}}" class="card muted">暂无用药方案</view>
-  <view wx:for="{{medications}}" wx:key="id" class="card"><view>{{item.name}} · {{item.days}}天</view><view class="muted">{{item.spec}}；{{item.dose}}{{item.unit}}/次；每日{{item.frequency}}次；{{item.route}}</view><view class="muted">{{item.startDate}} 至 {{item.endDate||'持续中'}} {{item.note}}</view><view class="actions"><button data-resource="medications" data-id="{{item.id}}" bindtap="edit">编辑 / 停用</button><button class="danger" data-resource="medications" data-id="{{item.id}}" bindtap="remove">删除</button></view></view>
-  <view class="heading">实际执行记录（{{medicationLogs.length}}）</view><view wx:if="{{!medicationLogs.length}}" class="card muted">暂无实际执行记录</view><view wx:for="{{medicationLogs}}" wx:key="id" class="card"><view>{{item.name}} {{item.missed?'漏服':item.dose}}</view><view class="muted">{{item.occurredAt}} {{item.note}}</view><view class="actions"><button data-resource="medicationLogs" data-id="{{item.id}}" bindtap="edit">编辑</button><button class="danger" data-resource="medicationLogs" data-id="{{item.id}}" bindtap="remove">删除</button></view></view>
- </block>
- <block wx:if="{{tab==='labs'}}">
-  <view class="heading">历史化验（{{labs.length}}）</view><view wx:if="{{!labs.length}}" class="card muted">暂无化验记录</view>
-  <view wx:for="{{labs}}" wx:key="id" class="card"><view>{{item.name}}：{{item.value}} {{item.unit}}</view><view class="muted">{{item.testedAt}} · 参考 {{item.reference||'未填写'}} · {{item.hospital}} {{item.note}}</view><view class="actions"><button data-resource="labs" data-id="{{item.id}}" bindtap="edit">编辑</button><button class="danger" data-resource="labs" data-id="{{item.id}}" bindtap="remove">删除</button></view></view>
- </block>
- <block wx:if="{{tab==='trend'}}">
-  <view class="heading">趋势与报告</view><view class="actions"><button data-days="7" bindtap="rangeButton">最近7天</button><button data-days="30" bindtap="rangeButton">最近30天</button></view><view class="card"><view class="field-name">开始日期</view><picker mode="date" value="{{from}}" data-key="from" bindchange="rangeChange"><view class="picker">{{from}}</view></picker><view class="field-name">结束日期</view><picker mode="date" value="{{to}}" data-key="to" bindchange="rangeChange"><view class="picker">{{to}}</view></picker></view>
-  <view class="heading">体温曲线 · ℃</view><view class="card"><canvas canvas-id="temperatureChart" class="chart"/></view>
-  <view class="heading">化验趋势（单指标、单单位）</view><view class="card"><picker range="{{labKeys}}" value="{{labIndex}}" bindchange="labChange"><view class="picker">{{labKeys[labIndex]||'暂无化验指标'}}</view></picker><canvas canvas-id="labChart" class="chart"/></view>
-  <view class="heading">用药、症状与重要事件时间线</view><view wx:if="{{!timeline.length}}" class="card muted">所选范围暂无事件</view><view class="card"><view wx:for="{{timeline}}" wx:key="index" class="list"><view>{{item.date}} {{item.title}}</view><view class="muted">{{item.detail}}</view></view></view>
-  <view class="heading">重要病程事件</view><view class="card"><input placeholder="事件时间 YYYY-MM-DDTHH:mm" value="{{resource==='events'?form.occurredAt:''}}" data-key="occurredAt" bindinput="fieldInput"/><input placeholder="事件标题" value="{{resource==='events'?form.title:''}}" data-key="title" bindinput="fieldInput"/><textarea placeholder="详情及备注" value="{{resource==='events'?form.detail:''}}" data-key="detail" bindinput="fieldInput"/><button bindtap="save" disabled="{{resource!=='events'||busy}}">保存事件</button></view>
-  <view class="heading">病程报告</view><view class="card report">{{summary}}</view><button class="primary" bindtap="copyReport">复制报告</button><button bindtap="exportBackup">导出 JSON 备份</button><button bindtap="importBackup">导入 JSON（确认后覆盖恢复）</button>
- </block>
-</view><view class="tabs"><view wx:for="{{tabs}}" wx:key="key" class="tab {{tab===item.key?'active':''}}" data-key="{{item.key}}" bindtap="selectTab">{{item.label}}</view></view>
+
+  <!-- ==================== 二级专注视图（具体事项记录 / 成员管理） ==================== -->
+  <block wx:if="{{view}}">
+    <view class="sub-nav">
+      <view class="back-btn" bindtap="closeView">← 返回</view>
+      <view class="sub-nav-title">{{viewTitle}}</view>
+      <view class="muted" style="margin-top:0">{{currentMember && view!=='members' ? currentMember.name : ''}}</view>
+    </view>
+
+    <!-- 成员管理页 -->
+    <block wx:if="{{view==='members'}}">
+      <view class="card">
+        <view class="card-title" style="margin-bottom:16rpx">{{editId ? '编辑家庭成员' : '添加家庭成员'}}</view>
+        <view wx:for="{{fields}}" wx:key="key" class="field">
+          <view class="field-label">{{item.label}}</view>
+          <picker wx:if="{{item.type==='select'}}" range="{{item.optionLabels || item.options}}" data-key="{{item.key}}" bindchange="selectField">
+            <view class="picker-box">{{item.key==='role' ? roleLabelMap[form.role] : (form[item.key] || '请选择')}}</view>
+          </picker>
+          <picker wx:elif="{{item.type==='date'}}" mode="date" value="{{form[item.key]}}" data-key="{{item.key}}" bindchange="fieldInput">
+            <view class="picker-box">{{form[item.key] || '选择日期（可空）'}}</view>
+          </picker>
+          <textarea wx:elif="{{item.type==='textarea'}}" value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="fieldInput" maxlength="10000"/>
+          <input wx:else type="{{item.type}}" value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="fieldInput" maxlength="10000"/>
+        </view>
+        <view class="btn-row">
+          <button class="btn-warm" loading="{{busy}}" disabled="{{busy}}" bindtap="save">{{editId ? '保存修改' : '添加成员'}}</button>
+          <button wx:if="{{editId}}" class="btn-soft" bindtap="cancelEdit">取消</button>
+        </view>
+      </view>
+
+      <view class="section-head">
+        <view class="section-title">已添加的家人</view>
+        <view class="section-hint">共 {{members.length}} 位</view>
+      </view>
+      <view wx:if="{{!members.length}}" class="card muted">还没有家庭成员，先添加一位吧（例如：2岁宝宝、生病护理中的家人）。</view>
+      <view wx:for="{{members}}" wx:key="id" class="card">
+        <view class="summary-head">
+          <view class="summary-who">
+            <view class="avatar {{item.role}}">{{item.initial}}</view>
+            <view>
+              <view class="card-title">{{item.name}}</view>
+              <view class="muted">{{item.roleLabel}}{{item.birthday ? ' · ' + item.birthday : ''}}</view>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{item.note}}" class="muted">{{item.note}}</view>
+        <view class="btn-row">
+          <button class="btn-soft" data-id="{{item.id}}" bindtap="chooseMemberAndBack">切到首页</button>
+          <button class="btn-soft" data-resource="members" data-id="{{item.id}}" bindtap="edit">编辑</button>
+          <button class="btn-danger" data-resource="members" data-id="{{item.id}}" bindtap="remove">删除</button>
+        </view>
+      </view>
+    </block>
+
+    <!-- 具体事项记录表单（用药 / 体温 / 化验 / 吃奶 / 夜醒 / 午睡） -->
+    <block wx:else>
+      <view wx:if="{{view==='medications'}}" class="range-pills">
+        <view class="range-pill {{!logMode?'active':''}}" bindtap="setMedMode" data-mode="plan">处方方案</view>
+        <view class="range-pill {{logMode?'active':''}}" bindtap="setMedMode" data-mode="log">实际服药记录</view>
+      </view>
+
+      <view class="card">
+        <view class="card-title" style="margin-bottom:16rpx">{{editId ? '修改这条记录' : '记一笔'}}</view>
+        <view wx:for="{{fields}}" wx:key="key" class="field">
+          <view class="field-label">{{item.label}}</view>
+          <picker wx:if="{{item.type==='select'}}" range="{{item.options}}" data-key="{{item.key}}" bindchange="selectField">
+            <view class="picker-box">{{form[item.key] || '请选择'}}</view>
+          </picker>
+          <picker wx:elif="{{item.type==='medication'}}" range="{{medNames}}" data-key="{{item.key}}" bindchange="selectField">
+            <view class="picker-box">{{selectedMedName || '请选择药品'}}</view>
+          </picker>
+          <picker wx:elif="{{item.type==='date'}}" mode="date" value="{{form[item.key]}}" data-key="{{item.key}}" bindchange="fieldInput">
+            <view class="picker-box">{{form[item.key] || '选择日期（可空）'}}</view>
+          </picker>
+          <view wx:elif="{{item.type==='datetime'}}">
+            <view class="dt-row">
+              <picker mode="date" data-key="{{item.key}}" data-part="date" bindchange="datePart"><view class="picker-box">选日期</view></picker>
+              <picker mode="time" data-key="{{item.key}}" data-part="time" bindchange="datePart"><view class="picker-box">选时间</view></picker>
+            </view>
+            <view class="dt-val">当前：{{form[item.key] || '未设置'}}</view>
+          </view>
+          <textarea wx:elif="{{item.type==='textarea'}}" value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="fieldInput" maxlength="10000"/>
+          <switch wx:elif="{{item.type==='switch'}}" checked="{{form[item.key]}}" data-key="{{item.key}}" bindchange="fieldInput"/>
+          <checkbox-group wx:elif="{{item.type==='symptoms'}}" bindchange="symptomChange" class="check-grid">
+            <label wx:for="{{symptomOptions}}" wx:key="name" wx:for-item="sym" class="check-item">
+              <checkbox value="{{sym.name}}" checked="{{sym.checked}}"/>{{sym.name}}
+            </label>
+          </checkbox-group>
+          <checkbox-group wx:elif="{{item.type==='reasons'}}" bindchange="reasonChange" class="check-grid">
+            <label wx:for="{{reasonOptions}}" wx:key="name" wx:for-item="rsn" class="check-item">
+              <checkbox value="{{rsn.name}}" checked="{{rsn.checked}}"/>{{rsn.name}}
+            </label>
+          </checkbox-group>
+          <input wx:else type="{{item.type}}" value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="fieldInput" maxlength="10000"/>
+        </view>
+
+        <picker wx:if="{{resource==='labs'}}" range="{{labNames}}" bindchange="chooseIndicator" style="margin-bottom:18rpx">
+          <view class="picker-box">快速填入常用化验指标</view>
+        </picker>
+
+        <view class="btn-row">
+          <button class="{{currentRole==='baby' ? 'btn-warm' : 'btn-primary'}}" loading="{{busy}}" disabled="{{busy}}" bindtap="save">保存记录</button>
+          <button wx:if="{{editId}}" class="btn-soft" bindtap="cancelEdit">取消编辑</button>
+        </view>
+      </view>
+
+      <!-- 对应事项的历史列表 -->
+      <block wx:if="{{view==='medications'}}">
+        <view class="section-head"><view class="section-title">处方方案</view><view class="section-hint">{{medications.length}} 项</view></view>
+        <view wx:if="{{!medications.length}}" class="card muted">暂无处方方案</view>
+        <view wx:for="{{medications}}" wx:key="id" class="card">
+          <view class="card-title">{{item.name}}</view>
+          <view class="chip-row">
+            <text class="chip teal">开药第 {{item.prescribedDaysAgo}} 天</text>
+            <text class="chip sage">已吃 {{item.takenDays}} 天</text>
+            <text wx:if="{{item.plannedDays}}" class="chip amber">计划 {{item.plannedDays}} 天 · 剩 {{item.remainingDays}} 天</text>
+            <text class="chip">今日 {{item.todayCount}}/{{item.frequency}} 次</text>
+          </view>
+          <view class="muted">{{item.spec ? item.spec + ' · ' : ''}}每次 {{item.dose}}{{item.unit}} · 每日 {{item.frequency}} 次 · {{item.route}}</view>
+          <view class="muted">{{item.prescribedAt ? '开药日 ' + item.prescribedAt + ' · ' : ''}}{{item.startDate}} 至 {{item.endDate || '持续中'}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-primary" data-id="{{item.id}}" bindtap="quickTakeMed">打卡服药</button>
+            <button class="btn-soft" data-resource="medications" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="medications" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+
+        <view class="section-head"><view class="section-title">实际服药记录</view><view class="section-hint">{{medicationLogs.length}} 条</view></view>
+        <view wx:if="{{!medicationLogs.length}}" class="card muted">暂无实际服药记录</view>
+        <view wx:for="{{medicationLogs}}" wx:key="id" class="card">
+          <view class="card-title">{{item.name}} · {{item.missed ? '漏服' : item.dose + item.unit}}</view>
+          <view class="muted">{{item.occurredAt}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-soft" data-resource="medicationLogs" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="medicationLogs" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+      </block>
+
+      <block wx:if="{{view==='temperatures'}}">
+        <view class="section-head"><view class="section-title">历史体温</view><view class="section-hint">{{temperatures.length}} 条</view></view>
+        <view wx:if="{{!temperatures.length}}" class="card muted">暂无体温记录</view>
+        <view wx:for="{{temperatures}}" wx:key="id" class="card">
+          <view class="card-title">{{item.value}}℃ · {{item.method}}</view>
+          <view class="muted">{{item.measuredAt}} {{item.symptomsText}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-soft" data-resource="temperatures" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="temperatures" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+      </block>
+
+      <block wx:if="{{view==='labs'}}">
+        <view class="section-head"><view class="section-title">历史化验</view><view class="section-hint">{{labs.length}} 条</view></view>
+        <view wx:if="{{!labs.length}}" class="card muted">暂无化验记录</view>
+        <view wx:for="{{labs}}" wx:key="id" class="card">
+          <view class="card-title">{{item.name}}：{{item.value}} {{item.unit}}</view>
+          <view class="muted">{{item.testedAt}} · 参考 {{item.reference || '未填'}} · {{item.hospital}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-soft" data-resource="labs" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="labs" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+      </block>
+
+      <block wx:if="{{view==='feedings'}}">
+        <view class="section-head"><view class="section-title">吃奶记录</view><view class="section-hint">{{feedings.length}} 条</view></view>
+        <view wx:if="{{!feedings.length}}" class="card muted">暂无吃奶记录</view>
+        <view wx:for="{{feedings}}" wx:key="id" class="card">
+          <view class="card-title">{{item.amountMl}} ml · {{item.feedingType}}</view>
+          <view class="muted">{{item.fedAt}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-soft" data-resource="feedings" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="feedings" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+      </block>
+
+      <block wx:if="{{view==='nightWakings'}}">
+        <view class="section-head"><view class="section-title">夜醒记录</view><view class="section-hint">{{nightWakings.length}} 条</view></view>
+        <view wx:if="{{!nightWakings.length}}" class="card muted">暂无夜醒记录</view>
+        <view wx:for="{{nightWakings}}" wx:key="id" class="card">
+          <view class="card-title">{{item.wokeAt}} {{item.durationMin ? '· 清醒' + item.durationMin + '分钟' : ''}}</view>
+          <view class="muted">原因：{{item.reasonsText || '未填'}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-soft" data-resource="nightWakings" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="nightWakings" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+      </block>
+
+      <block wx:if="{{view==='naps'}}">
+        <view class="section-head"><view class="section-title">午睡与睡眠</view><view class="section-hint">{{naps.length}} 条</view></view>
+        <view wx:if="{{!naps.length}}" class="card muted">暂无睡眠记录</view>
+        <view wx:for="{{naps}}" wx:key="id" class="card">
+          <view class="card-title">{{item.sleepType}} · {{item.durationText}}</view>
+          <view class="muted">{{item.startAt}} 至 {{item.endAt || '进行中/未填'}} {{item.note}}</view>
+          <view class="btn-row">
+            <button class="btn-soft" data-resource="naps" data-id="{{item.id}}" bindtap="edit">编辑</button>
+            <button class="btn-danger" data-resource="naps" data-id="{{item.id}}" bindtap="remove">删除</button>
+          </view>
+        </view>
+      </block>
+    </block>
+  </block>
+
+  <!-- ==================== Tab 1: 首页 ==================== -->
+  <block wx:elif="{{tab==='home'}}">
+    <view class="top-bar">
+      <view>
+        <view class="date-label">{{todayLabel}}</view>
+        <view class="page-title">{{currentMember ? currentMember.name + '的今日手账' : '小家健康手账'}}</view>
+      </view>
+      <view class="ghost-pill" bindtap="openView" data-view="members">管理成员</view>
+    </view>
+
+    <!-- 成员切换条 -->
+    <scroll-view scroll-x class="member-scroll" enable-flex="true">
+      <view class="member-list">
+        <view wx:for="{{members}}" wx:key="id"
+              class="member-pill {{currentMemberId===item.id ? 'active-' + item.role : ''}}"
+              data-id="{{item.id}}" bindtap="selectMember">
+          <view class="avatar {{item.role}}">{{item.initial}}</view>
+          <view class="member-meta">
+            <view class="member-name">{{item.name}}</view>
+            <view class="member-role">{{item.roleLabel}}</view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{!members.length}}" class="banner-tip" bindtap="openView" data-view="members">
+      还没有添加家人，点这里添加第一位成员（如：2岁宝宝、生病护理中的家人），首页会自动匹配专属记录项目。
+    </view>
+
+    <!-- 宝宝 Hero 看板 -->
+    <view wx:if="{{currentRole==='baby'}}" class="hero-card hero-baby">
+      <view class="hero-eyebrow">距上次吃奶</view>
+      <view class="hero-main">{{sinceLastFeedText}}</view>
+      <view class="hero-sub">{{lastFeedTimeText}}</view>
+      <view class="hero-metrics">
+        <view class="hero-metric">
+          <view class="hero-metric-val">{{todayFeedingMl}}ml</view>
+          <view class="hero-metric-lbl">今日奶量({{todayFeedingCount}}次)</view>
+        </view>
+        <view class="hero-metric">
+          <view class="hero-metric-val">{{todayNapText}}</view>
+          <view class="hero-metric-lbl">今日午睡</view>
+        </view>
+        <view class="hero-metric">
+          <view class="hero-metric-val">{{todayWakingCount}}次</view>
+          <view class="hero-metric-lbl">夜醒次数</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 生病护理 Hero 看板 -->
+    <view wx:elif="{{currentRole==='sick'}}" class="hero-card hero-sick">
+      <view class="hero-eyebrow">今日护理概览</view>
+      <view class="hero-main">{{activeMeds.length ? '在服 ' + activeMeds.length + ' 种药' : '今日暂无在服药物'}}</view>
+      <view class="hero-sub">{{activeMeds.length ? '今日已打卡 ' + todayTakenTotal + ' / ' + todayPlanTotal + ' 次 · 最高体温 ' + maxToday : '今日最高体温 ' + maxToday}}</view>
+      <view class="hero-metrics">
+        <view class="hero-metric">
+          <view class="hero-metric-val">{{maxToday}}</view>
+          <view class="hero-metric-lbl">今日最高体温</view>
+        </view>
+        <view class="hero-metric">
+          <view class="hero-metric-val">{{activeMeds.length ? activeMeds[0].takenDays + '天' : '—'}}</view>
+          <view class="hero-metric-lbl">{{activeMeds.length ? activeMeds[0].name : '用药天数'}}</view>
+        </view>
+        <view class="hero-metric">
+          <view class="hero-metric-val">{{labs.length}}项</view>
+          <view class="hero-metric-lbl">化验记录</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 通用 Hero 看板 -->
+    <view wx:else class="hero-card hero-general">
+      <view class="hero-eyebrow">家庭健康记录</view>
+      <view class="hero-main">{{currentMember ? currentMember.name : '全部记录'}}</view>
+      <view class="hero-sub">在服 {{activeMeds.length}} 种药 · 今日奶量 {{todayFeedingMl}}ml · 最高体温 {{maxToday}}</view>
+    </view>
+
+    <!-- 生病成员专属：当前用药快捷打卡卡片 -->
+    <block wx:if="{{(currentRole==='sick' || currentRole==='general') && activeMeds.length}}">
+      <view class="section-head">
+        <view class="section-title">当前用药进度</view>
+        <view class="section-hint" bindtap="openView" data-view="medications">管理方案 →</view>
+      </view>
+      <view wx:for="{{activeMeds}}" wx:key="id" class="card">
+        <view class="summary-head">
+          <view class="card-title">{{item.name}}</view>
+          <text class="chip teal">今日 {{item.todayCount}}/{{item.frequency}} 次</text>
+        </view>
+        <view class="chip-row">
+          <text class="chip">医生开药已 {{item.prescribedDaysAgo}} 天</text>
+          <text class="chip sage">已吃 {{item.takenDays}} 天</text>
+          <text wx:if="{{item.plannedDays}}" class="chip amber">计划 {{item.plannedDays}} 天 · 剩 {{item.remainingDays}} 天</text>
+        </view>
+        <view class="muted">每次 {{item.dose}}{{item.unit}} · 每日 {{item.frequency}} 次 · {{item.route}}</view>
+        <view class="btn-row">
+          <button class="btn-primary" data-id="{{item.id}}" bindtap="quickTakeMed">一键打卡服药</button>
+          <button class="btn-soft" data-resource="medications" data-id="{{item.id}}" bindtap="edit">调整</button>
+        </view>
+      </view>
+    </block>
+
+    <!-- 按成员角色定制的专属事项入口 -->
+    <view class="section-head">
+      <view class="section-title">专属记录事项</view>
+      <view class="section-hint">点击进入记录与查看</view>
+    </view>
+
+    <view class="action-grid">
+      <!-- 宝宝事项：吃奶、午睡、夜醒、体温 -->
+      <block wx:if="{{currentRole==='baby'}}">
+        <view class="tile" bindtap="openView" data-view="feedings">
+          <view class="tile-top"><view class="tile-dot dot-peach">奶</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">吃奶记录</view><view class="tile-stat">今日 {{todayFeedingMl}}ml · {{todayFeedingCount}}次</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="naps">
+          <view class="tile-top"><view class="tile-dot dot-plum">睡</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">午睡与睡眠</view><view class="tile-stat">今日 {{todayNapText}} · {{todayNapCount}}段</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="nightWakings">
+          <view class="tile-top"><view class="tile-dot dot-amber">夜</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">夜醒记录</view><view class="tile-stat">今日 {{todayWakingCount}}次 · {{latestWakingShort}}</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="temperatures">
+          <view class="tile-top"><view class="tile-dot dot-rose">温</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">体温记录</view><view class="tile-stat">今日最高 {{maxToday}}</view></view>
+        </view>
+      </block>
+
+      <!-- 生病成员事项：用药、体温、化验、病程曲线 -->
+      <block wx:elif="{{currentRole==='sick'}}">
+        <view class="tile" bindtap="openView" data-view="medications">
+          <view class="tile-top"><view class="tile-dot dot-teal">药</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">用药管理</view><view class="tile-stat">在服 {{activeMeds.length}} 种 · 共 {{medicationLogs.length}} 次</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="temperatures">
+          <view class="tile-top"><view class="tile-dot dot-rose">温</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">体温与症状</view><view class="tile-stat">今日最高 {{maxToday}}</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="labs">
+          <view class="tile-top"><view class="tile-dot dot-sage">检</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">化验指标</view><view class="tile-stat">{{labs[0] ? labs[0].name + ' ' + labs[0].value : '暂无记录'}}</view></view>
+        </view>
+        <view class="tile" bindtap="goFamilyTrend">
+          <view class="tile-top"><view class="tile-dot dot-amber">图</view><view class="tile-arrow">查看 →</view></view>
+          <view><view class="tile-title">曲线与报告</view><view class="tile-stat">服药、体温趋势图</view></view>
+        </view>
+      </block>
+
+      <!-- 通用成员：完整事项 -->
+      <block wx:else>
+        <view class="tile" bindtap="openView" data-view="medications">
+          <view class="tile-top"><view class="tile-dot dot-teal">药</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">用药管理</view><view class="tile-stat">在服 {{activeMeds.length}} 种</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="temperatures">
+          <view class="tile-top"><view class="tile-dot dot-rose">温</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">体温记录</view><view class="tile-stat">今日最高 {{maxToday}}</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="feedings">
+          <view class="tile-top"><view class="tile-dot dot-peach">奶</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">吃奶记录</view><view class="tile-stat">今日 {{todayFeedingMl}}ml</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="naps">
+          <view class="tile-top"><view class="tile-dot dot-plum">睡</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">午睡睡眠</view><view class="tile-stat">今日 {{todayNapText}}</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="nightWakings">
+          <view class="tile-top"><view class="tile-dot dot-amber">夜</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">夜醒记录</view><view class="tile-stat">今日 {{todayWakingCount}}次</view></view>
+        </view>
+        <view class="tile" bindtap="openView" data-view="labs">
+          <view class="tile-top"><view class="tile-dot dot-sage">检</view><view class="tile-arrow">记录 →</view></view>
+          <view><view class="tile-title">化验指标</view><view class="tile-stat">共 {{labs.length}} 条</view></view>
+        </view>
+      </block>
+    </view>
+
+    <!-- 最近记录时间轴 -->
+    <view class="section-head">
+      <view class="section-title">最近记录</view>
+      <view class="section-hint">最新动态</view>
+    </view>
+    <view class="card">
+      <view wx:if="{{!recentFeed.length}}" class="muted">还没有记录，点上方卡片开始记第一笔吧。</view>
+      <view wx:for="{{recentFeed}}" wx:key="index" class="feed-item">
+        <view class="feed-left">
+          <view class="feed-title">{{item.title}}</view>
+          <view class="muted">{{item.detail}}</view>
+        </view>
+        <view class="feed-time">{{item.time}}</view>
+      </view>
+    </view>
+  </block>
+
+  <!-- ==================== Tab 2: 家庭总览（汇总 + 曲线 + 报告 + 设置） ==================== -->
+  <block wx:elif="{{tab==='family'}}">
+    <view class="top-bar">
+      <view>
+        <view class="date-label">全家健康看板</view>
+        <view class="page-title">家庭总览</view>
+      </view>
+      <view class="ghost-pill" bindtap="openView" data-view="members">+ 管理成员</view>
+    </view>
+
+    <!-- 全家每位成员今日状态总结卡 -->
+    <view wx:if="{{!familySummaries.length}}" class="banner-tip" bindtap="openView" data-view="members">
+      尚未添加家庭成员，点击右上角「+ 管理成员」创建全家档案。
+    </view>
+    <view wx:for="{{familySummaries}}" wx:key="id" class="summary-card" data-id="{{item.id}}" bindtap="selectMemberInFamily">
+      <view class="summary-head">
+        <view class="summary-who">
+          <view class="avatar lg {{item.role}}">{{item.initial}}</view>
+          <view>
+            <view class="card-title">{{item.name}} <text class="chip {{item.role==='baby'?'peach':item.role==='sick'?'teal':''}}">{{item.roleLabel}}</text></view>
+            <view class="muted">{{item.headline}}</view>
+          </view>
+        </view>
+        <view class="muted">{{currentMemberId===item.id ? '当前分析' : '点此看曲线'}}</view>
+      </view>
+      <view class="summary-stats">
+        <view wx:for="{{item.stats}}" wx:key="label" wx:for-item="st" class="stat-pill">
+          <view class="stat-pill-num">{{st.value}}</view>
+          <view class="stat-pill-lbl">{{st.label}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 成员趋势曲线 -->
+    <view class="section-head">
+      <view class="section-title">{{currentMember ? currentMember.name + '的曲线趋势' : '曲线趋势'}}</view>
+      <view class="section-hint">{{from}} 至 {{to}}</view>
+    </view>
+
+    <view class="range-pills">
+      <view class="range-pill {{rangeDays===7?'active':''}}" data-days="7" bindtap="rangeButton">近7天</view>
+      <view class="range-pill {{rangeDays===14?'active':''}}" data-days="14" bindtap="rangeButton">近14天</view>
+      <view class="range-pill {{rangeDays===30?'active':''}}" data-days="30" bindtap="rangeButton">近30天</view>
+    </view>
+
+    <view class="card">
+      <view class="dt-row">
+        <picker mode="date" value="{{from}}" data-key="from" bindchange="rangeChange"><view class="picker-box">起：{{from}}</view></picker>
+        <picker mode="date" value="{{to}}" data-key="to" bindchange="rangeChange"><view class="picker-box">止：{{to}}</view></picker>
+      </view>
+    </view>
+
+    <!-- 宝宝曲线 -->
+    <block wx:if="{{currentRole==='baby' || currentRole==='general'}}">
+      <view class="card">
+        <view class="card-title">每日吃奶总量曲线（ml）</view>
+        <canvas canvas-id="feedingChart" class="chart"/>
+      </view>
+      <view class="card">
+        <view class="card-title">每晚夜醒次数曲线（次）</view>
+        <canvas canvas-id="wakingChart" class="chart"/>
+        <view wx:if="{{wakingReasonSummary}}" class="muted">主要原因：{{wakingReasonSummary}}</view>
+      </view>
+      <view class="card">
+        <view class="card-title">每日午睡/睡眠时长曲线（分钟）</view>
+        <canvas canvas-id="napChart" class="chart"/>
+      </view>
+    </block>
+
+    <!-- 生病护理曲线 -->
+    <block wx:if="{{currentRole==='sick' || currentRole==='general'}}">
+      <view class="card">
+        <view class="summary-head" style="margin-bottom:12rpx">
+          <view class="card-title">每日服药次数曲线（次）</view>
+        </view>
+        <picker range="{{medFilterNames}}" value="{{medFilterIndex}}" bindchange="medFilterChange" style="margin-bottom:8rpx">
+          <view class="picker-box">药品筛选：{{medFilterNames[medFilterIndex] || '全部药品'}}</view>
+        </picker>
+        <canvas canvas-id="medChart" class="chart"/>
+      </view>
+      <view class="card">
+        <view class="card-title">化验趋势</view>
+        <picker range="{{labKeys}}" value="{{labIndex}}" bindchange="labChange" style="margin:10rpx 0">
+          <view class="picker-box">{{labKeys[labIndex] || '暂无化验指标'}}</view>
+        </picker>
+        <canvas canvas-id="labChart" class="chart"/>
+      </view>
+    </block>
+
+    <!-- 体温曲线（宝宝和生病成员都有） -->
+    <view class="card">
+      <view class="card-title">每日最高体温曲线（℃）</view>
+      <canvas canvas-id="temperatureChart" class="chart"/>
+    </view>
+
+    <!-- 汇总报告 -->
+    <view class="section-head">
+      <view class="section-title">文字汇总报告</view>
+      <view class="section-hint">方便发给医生或家人</view>
+    </view>
+    <view class="card">
+      <view class="report-box">{{summary}}</view>
+      <view class="btn-row">
+        <button class="btn-primary" bindtap="copyReport">复制报告</button>
+      </view>
+    </view>
+
+    <!-- 家庭数据连接与备份 -->
+    <view class="section-head">
+      <view class="section-title">数据与连接设置</view>
+    </view>
+    <view class="card">
+      <view class="field-label">家庭数据访问密钥（本地开发可空）</view>
+      <input password value="{{accessKey}}" bindinput="keyInput" placeholder="输入访问密钥"/>
+      <view class="btn-row">
+        <button class="btn-soft" bindtap="connect">保存并连接</button>
+        <button class="btn-soft" bindtap="exportBackup">导出备份</button>
+        <button class="btn-soft" bindtap="importBackup">导入恢复</button>
+      </view>
+    </view>
+  </block>
+</view>
+
+<!-- 极简悬浮双 Tab 栏（在主界面显示） -->
+<view wx:if="{{!view}}" class="bottom-dock">
+  <view class="dock-item {{tab==='home'?'active':''}}" data-tab="home" bindtap="switchTab">首页</view>
+  <view class="dock-item {{tab==='family'?'active':''}}" data-tab="family" bindtap="switchTab">家庭总览</view>
+</view>

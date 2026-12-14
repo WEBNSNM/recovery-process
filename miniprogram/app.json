@@ -1,9 +1,10 @@
 {
   "pages": ["pages/index/index"],
   "window": {
-    "navigationBarTitleText": "康程记录",
-    "navigationBarBackgroundColor": "#ffffff",
-    "navigationBarTextStyle": "black"
+    "navigationBarTitleText": "小家健康手账",
+    "navigationBarBackgroundColor": "#FBF8F3",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FBF8F3"
   },
   "style": "v2"
 }
